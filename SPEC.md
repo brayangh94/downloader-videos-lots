@@ -15,19 +15,22 @@ usuario. El sistema:
 cuenta y descargador de video. Esta iteración crea solo la estructura
 inicial y el almacén de cola (`src/queue_store.py`).
 
-## Comandos CLI (contrato)
-
-Los comandos CLI se definirán en iteraciones posteriores. Contrato:
+## Comandos CLI (Typer + Rich)
 
 ```
-dvl --help
-dvl enqueue <urls.txt> [--course <nombre>]
-dvl list [--status pending|downloading|done|failed]
-dvl claim
-dvl fail <id> --error "mensaje"
-dvl done <id>
-dvl retry <id>
+dvl enqueue --input urls.txt
+dvl status
+dvl retry-failed
+dvl run --concurrency 2 --delay 3 [--output <carpeta>]
 ```
+
+- `enqueue --input <file>`: encola URLs desde el archivo (idempotente).
+- `status`: resumen por estado y conteo de reintentos.
+- `retry-failed`: reencola las lecciones en estado `failed` (reset de reintentos).
+- `run --concurrency N --delay S`: reclama con `claim_next_pending()`,
+  procesa en lote con concurrencia `N` y aplica backoff exponencial con
+  jitter ante errores transitorios (429/503). En esta iteración usa el
+  `StubDownloader` (sin red); el descargador real se inyectará después.
 
 ## Estructura de carpetas
 
@@ -54,9 +57,13 @@ repositorio):
 ├── .env.example
 ├── SPEC.md
 ├── src/
-│   └── queue_store.py
+│   ├── queue_store.py
+│   ├── downloader.py
+│   ├── runner.py
+│   └── cli.py
 └── tests/
-    └── test_queue_store.py
+    ├── test_queue_store.py
+    └── test_cli_runner.py
 ```
 
 ## Límite de reintentos

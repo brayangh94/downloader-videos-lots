@@ -268,3 +268,16 @@ class QueueStore:
             "updated_at = ? WHERE id = ?",
             (status, retries, error, _now(), lesson_id),
         )
+
+    def requeue_failed(self) -> int:
+        """Reencola las lecciones en estado terminal ``failed``.
+
+        Las convierte en ``pending`` y resetea ``retries`` y ``last_error``
+        para darles una nueva ventana dentro del límite.
+        """
+        cur = self.conn.execute(
+            "UPDATE lessons SET status = ?, retries = 0, last_error = NULL, "
+            "updated_at = ? WHERE status = ?",
+            (STATUS_PENDING, _now(), STATUS_FAILED),
+        )
+        return int(cur.rowcount)
