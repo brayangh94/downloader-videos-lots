@@ -94,12 +94,17 @@ class QueueStore:
         # isolation_level=None (autocommit) + transacciones explícitas
         # para poder controlar con BEGIN IMMEDIATE/COMMIT en el claim.
         self.conn = sqlite3.connect(
-            self.db_path, check_same_thread=False, isolation_level=None
+            self.db_path, check_same_thread=False, isolation_level=None,
+            timeout=5.0,
         )
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA busy_timeout = 5000")
         self._create_schema()
+        # Recuperación de lecciones huérfanas en 'downloading' (el
+        # proceso pudo morir antes de marcar éxito/fallo).
+        self.recover_interrupted()
 
     # ------------------------------------------------------------------ #
     # Schema / ciclo de vida
@@ -279,5 +284,18 @@ class QueueStore:
             "UPDATE lessons SET status = ?, retries = 0, last_error = NULL, "
             "updated_at = ? WHERE status = ?",
             (STATUS_PENDING, _now(), STATUS_FAILED),
+        )
+        return int(cur.rowcount)
+
+    def recover_interrupted(self) -> int:
+        """Reencola las lecciones huérfanas en estado ``downloading``.
+
+        Si un proceso murió o se cortó mientras una lección estaba en
+        ``downloading``, vuelve a ``pending`` para que pueda reanudarse.
+        """
+        cur = self.conn.execute(
+            "UPDATE lessons SET status = ?, updated_at = ? "
+            "WHERE status = ?",
+            (STATUS_PENDING, _now(), STATUS_DOWNLOADING),
         )
         return int(cur.rowcount)

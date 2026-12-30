@@ -227,3 +227,62 @@ def test_cli_run(tmp_path, monkeypatch):
     assert r.exit_code == 0
     mp4 = list(out.rglob("*.mp4"))
     assert len(mp4) == 1
+
+
+# ------------------------------------------------------------------ #
+# Seguridad: path traversal y logs (sin cookies)
+# ------------------------------------------------------------------ #
+def test_build_destination_with_malicious_names_stays_inside(tmp_path):
+    dest = build_destination(tmp_path, "../../evil", "../escape")
+    # Ningún segmento es ".." ni contiene separadores
+    assert ".." not in dest.parts
+    assert tmp_path in dest.parents
+    assert dest.parent == tmp_path / sanitize_name("../../evil")
+    assert "/" not in dest.parent.name
+
+
+def test_sanitize_name_never_returns_dot_segments():
+    for nasty in ("..", "../..", "a/../b"):
+        clean = sanitize_name(nasty)
+        assert clean not in (".", "..")
+        assert Path(clean).name == clean
+
+
+def test_cli_status_does_not_print_cookies(tmp_path, monkeypatch):
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("SESSION_SECRET=abc123", encoding="utf-8")
+    monkeypatch.setenv("SESSION_COOKIE_FILE", str(cookie_file))
+    monkeypatch.setenv("QUEUE_DB_PATH", str(tmp_path / "q.db"))
+    store = QueueStore()
+    store.enqueue_urls(["https://example.com/a"])
+    runner = CliRunner()
+    r = runner.invoke(app, ["status"])
+    assert r.exit_code == 0
+    assert "abc123" not in r.output
+
+
+def test_run_writes_only_inside_output_dir(tmp_path, monkeypatch):
+    db = tmp_path / "queue.db"
+    monkeypatch.setenv("QUEUE_DB_PATH", str(db))
+    store = QueueStore()
+    # Título malicioso: la ruta destino debe quedar sanitizada bajo output_dir
+    store.enqueue_urls(["https://example.com/a"])
+    row = store.list_lessons()[0]
+    store.conn.execute(
+        "UPDATE lessons SET title = ? WHERE id = ?",
+        ("../../evil", row["id"]),
+    )
+    out = tmp_path / "out"
+    result = run_batch(
+        store,
+        StubDownloader(),
+        output_dir=out,
+        concurrency=1,
+        delay=0,
+    )
+    assert len(result.outcomes) == 1
+    assert result.outcomes[0].status == "ok"
+    written = [p for p in out.rglob("*") if p.is_file()]
+    assert len(written) == 1
+    assert out in written[0].parents  # el archivo está dentro de output_dir
+    assert ".." not in written[0].parts

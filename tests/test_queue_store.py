@@ -130,3 +130,39 @@ def test_courses_and_course_id(tmp_path):
     assert row["course_id"] == cid
     assert row["status"] == STATUS_PENDING
     store.close()
+
+
+def test_recover_interrupted_resets_downloading(tmp_path):
+    store = make_store(tmp_path)
+    store.enqueue_urls(["https://example.com/a"])
+    lid = store.claim_next_pending()
+    assert store.get_lesson(lid)["status"] == STATUS_DOWNLOADING
+
+    # Simula la muerte del proceso: se abre una nueva instancia sobre la
+    # misma BD; la lección en 'downloading' vuelve a 'pending'.
+    store.close()
+    store2 = make_store(tmp_path)
+    row = store2.get_lesson(lid)
+    assert row["status"] == STATUS_PENDING
+    store2.close()
+
+
+def test_concurrent_claims_across_instances(tmp_path):
+    """Dos instancias sobre la misma BD reclaman en paralelo sin 'database is locked'."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "queue.db"
+    s1 = QueueStore(path)
+    s2 = QueueStore(path)
+    urls = [f"https://example.com/v/{i}" for i in range(4)]
+    s1.enqueue_urls(urls)
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(s1.claim_next_pending)
+        f2 = ex.submit(s2.claim_next_pending)
+        ids = [f1.result(), f2.result()]
+
+    assert ids[0] is not None and ids[1] is not None
+    assert ids[0] != ids[1]
+    s1.close()
+    s2.close()

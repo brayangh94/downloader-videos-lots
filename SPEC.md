@@ -93,11 +93,18 @@ repositorio):
 
 ## Base de datos (SQLite)
 
-- Modo WAL (`PRAGMA journal_mode=WAL`).
+- Modo WAL (`PRAGMA journal_mode=WAL`) y `busy_timeout = 5000`
+  (`timeout=5.0` en `sqlite3.connect`) para evitar `database is locked`
+  bajo concurrencia; el claim usa transacciones explícitas
+  (`BEGIN IMMEDIATE` / `COMMIT`).
 - Tablas: `courses` y `lessons`.
 - Estados: `pending`, `downloading`, `done`, `failed`.
 - Columnas por lección: `retries`, `last_error`, `updated_at`.
+- Al crear la store se recupera automáticamente: las lecciones en
+  `downloading` (proceso muerto) vuelven a `pending`
+  (`recover_interrupted()`).
 - Encolado idempotente desde `urls.txt` (URL única).
 - Métodos de la store (`src/queue_store.py`): `enqueue_urls`,
   `enqueue_file`, `claim_next_pending`, `mark_success`, `mark_failed`,
-  `get_lesson`, `list_lessons`, `add_course`.
+  `requeue_failed`, `recover_interrupted`, `get_lesson`, `list_lessons`,
+  `add_course`.
