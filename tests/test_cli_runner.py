@@ -286,3 +286,12 @@ def test_run_writes_only_inside_output_dir(tmp_path, monkeypatch):
     assert len(written) == 1
     assert out in written[0].parents  # el archivo está dentro de output_dir
     assert ".." not in written[0].parts
+
+
+def test_cli_help_lists_commands():
+    """`--help` debe devolver exit_code 0 e incluir los comandos reales."""
+    runner = CliRunner()
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for cmd in ("enqueue", "status", "retry-failed", "run"):
+        assert cmd in result.output
